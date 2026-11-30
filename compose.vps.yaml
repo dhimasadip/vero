@@ -1,0 +1,13 @@
+services:
+  database:
+    profiles: ["bundled-postgres"]
+  app:
+    depends_on: !reset {}
+    ports: !reset []
+    network_mode: host
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for the existing VPS PostgreSQL instance}
+      PGUSER: !reset null
+      PGDATABASE: !reset null
+      PGPASSWORD: !reset null
+      VERO_ADDR: 127.0.0.1:8771

@@ -1,0 +1,51 @@
+name: Verify Vero
+on:
+  push:
+  pull_request:
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_USER: vero
+          POSTGRES_DB: vero
+          POSTGRES_PASSWORD: vero-ci
+        ports:
+          - 55447:5432
+        options: >-
+          --health-cmd "pg_isready -U vero"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/web/package-lock.json
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: apps/api/go.mod
+          cache-dependency-path: apps/api/go.sum
+      - run: npm --prefix apps/web ci
+      - run: npm --prefix apps/web test
+      - run: npm --prefix apps/web run build
+      - run: go test ./... && go vet ./...
+        working-directory: apps/api
+      - run: go build -o ../../.local/vero ./cmd/api
+        working-directory: apps/api
+      - name: API integration checks
+        env:
+          DATABASE_URL: postgresql://vero:vero-ci@127.0.0.1:55447/vero?sslmode=disable
+        run: |
+          .local/vero &
+          app=$!
+          trap 'kill "$app"' EXIT
+          for i in {1..20}; do
+            curl -fsS http://127.0.0.1:8771/api/v1/health && break
+            sleep 1
+          done
+          node tools/api-smoke.mjs

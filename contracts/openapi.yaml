@@ -1,0 +1,437 @@
+openapi: 3.1.0
+info:
+  title: Vero API
+  version: 1.0.0
+servers:
+  - url: /api/v1
+security:
+  - session: []
+paths:
+  /health:
+    get:
+      security: []
+      summary: Check API and database readiness
+      responses:
+        '200': {description: Ready}
+        '503': {$ref: '#/components/responses/Error'}
+  /dashboard:
+    get:
+      summary: Get recent workouts, profile, catalog and application data
+      responses:
+        '200': {description: Owned data and catalog}
+        '401': {$ref: '#/components/responses/Error'}
+  /auth/register:
+    post:
+      security: []
+      summary: Register an account and rotate the session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [name, email, password]
+              properties:
+                name: {type: string, maxLength: 60}
+                email: {type: string, format: email}
+                password: {type: string, minLength: 10, maxLength: 128}
+      responses:
+        '200': {description: Account created}
+        '409': {$ref: '#/components/responses/Error'}
+  /auth/login:
+    post:
+      security: []
+      summary: Sign in and rotate the session
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, password]
+              properties:
+                email: {type: string, format: email}
+                password: {type: string}
+      responses:
+        '200': {description: Signed in}
+        '401': {$ref: '#/components/responses/Error'}
+  /auth/logout:
+    post:
+      security: []
+      summary: Revoke the current session
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Signed out}
+  /auth/password-reset:
+    post:
+      security: []
+      summary: Request a password reset through configured email
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Returns the same response for all valid email addresses}
+        '503': {$ref: '#/components/responses/Error'}
+  /auth/password-reset/confirm:
+    post:
+      security: []
+      summary: Confirm a single-use token and rotate the password and sessions
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Password updated}
+        '422': {$ref: '#/components/responses/Error'}
+  /workouts:
+    get:
+      summary: Cursor-paginated workout history
+      parameters:
+        - {in: query, name: before, schema: {type: string}, description: Opaque cursor returned by the previous response}
+        - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 30}}
+      responses:
+        '200': {description: Items and next cursor}
+  /workouts/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      summary: Read an owned workout snapshot
+      responses:
+        '200': {description: Workout}
+        '404': {$ref: '#/components/responses/Error'}
+  /workouts/{id}/muscles:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      summary: Calculate planned and actual muscle counts
+      responses:
+        '200': {description: Planned and actual metric objects}
+        '404': {$ref: '#/components/responses/Error'}
+  /social/handle:
+    get:
+      summary: Read the current account's social handle
+      responses:
+        '200':
+          description: The handle is empty until the account sets one.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialHandle'}
+    put:
+      summary: Set or change a unique handle
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/SocialHandle'}
+      responses:
+        '200':
+          description: The saved lowercase handle
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/SocialHandle'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /social/people:
+    get:
+      summary: Find a person by exact handle or list your followers or following
+      parameters:
+        - {in: query, name: view, required: true, schema: {enum: [search, followers, following]}}
+        - {in: query, name: handle, schema: {type: string}, description: Required for search}
+        - {in: query, name: after, schema: {type: string}, description: Next cursor from a followers or following response}
+      responses:
+        '200':
+          description: People and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/SocialPerson'}}
+                  next: {type: string}
+  /social/following/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    put:
+      summary: Follow an account by ID
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Following}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Unfollow an account by ID
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Unfollowed}
+  /social/feed:
+    get:
+      summary: Read your workout posts and those from people you follow, newest first
+      parameters:
+        - {in: query, name: before, schema: {type: string}, description: Next cursor from the previous response}
+      responses:
+        '200':
+          description: Visible posts and next cursor
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, next]
+                properties:
+                  items: {type: array, items: {$ref: '#/components/schemas/WorkoutPost'}}
+                  next: {type: string}
+  /social/workouts/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      summary: Preview an owned completed workout and see whether it is shared
+      responses:
+        '200':
+          description: Server-confirmed summary, revision, current handle, and existing post
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [handle, workout, revision, post]
+                properties:
+                  handle: {type: string}
+                  workout: {$ref: '#/components/schemas/WorkoutPostSummary'}
+                  revision: {type: integer, minimum: 1}
+                  post:
+                    oneOf:
+                      - {$ref: '#/components/schemas/WorkoutPost'}
+                      - {type: 'null'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+    put:
+      summary: Share a completed workout or return its existing post
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [revision]
+              properties:
+                caption: {type: string, maxLength: 280}
+                revision: {type: integer, minimum: 1, description: Revision returned by the workout preview}
+      responses:
+        '200':
+          description: Shared workout snapshot
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/WorkoutPost'}
+        '404': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Remove your post for this workout
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Post removed}
+  /social/posts/{id}/like:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    put:
+      summary: Like a visible post
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {$ref: '#/components/responses/WorkoutPostReaction'}
+        '404': {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Unlike a visible post
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {$ref: '#/components/responses/WorkoutPostReaction'}
+        '404': {$ref: '#/components/responses/Error'}
+  /operations:
+    post:
+      summary: Apply an idempotent, revision-checked mutation
+      description: >
+        Send a workout document for workout.put, null for workout.delete, a profile for profile.put,
+        or a kind and value envelope for entry.put and entry.delete. Entry kinds include program,
+        template, exercise, favorite, checkin, measurement, schedule, cardio, and conversation.
+        Reuse the same operation ID only when retrying the identical request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Operation'
+      responses:
+        '200': {description: The operation result under the value property}
+        '401': {$ref: '#/components/responses/Error'}
+        '409': {$ref: '#/components/responses/Error'}
+        '422': {$ref: '#/components/responses/Error'}
+  /coach:
+    post:
+      summary: Ask Coach about fitness, gym training, nutrition, or general healthcare
+      requestBody: {$ref: '#/components/requestBodies/Coach'}
+      responses:
+        '200': {description: Screened coaching reply}
+        '403': {$ref: '#/components/responses/Error'}
+        '422': {description: Invalid or out-of-scope request}
+        '502': {description: Generated reply did not pass safety checks}
+        '503': {$ref: '#/components/responses/Error'}
+  /coach/plan:
+    post:
+      summary: Request a validated, inactive training plan draft
+      description: The plan request may contain up to 400 characters.
+      requestBody: {$ref: '#/components/requestBodies/Coach'}
+      responses:
+        '200': {description: Plan and reason for user review}
+        '422': {$ref: '#/components/responses/Error'}
+        '502': {$ref: '#/components/responses/Error'}
+        '503': {$ref: '#/components/responses/Error'}
+  /progress-photos:
+    get:
+      summary: List private progress photo metadata
+      responses:
+        '200': {description: Photo IDs, dates and angles}
+    post:
+      summary: Store a private photo after validating and re-encoding its image
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [day, angle, data]
+              properties:
+                day: {type: string, format: date}
+                angle: {enum: [Front, Side, Back]}
+                data: {type: string, contentEncoding: base64, description: JPEG or PNG up to 4 MB}
+      responses:
+        '201': {description: Private photo metadata}
+        '422': {$ref: '#/components/responses/Error'}
+  /progress-photos/{id}:
+    parameters:
+      - {$ref: '#/components/parameters/Id'}
+    get:
+      summary: View or download a private image with the owner session
+      parameters:
+        - name: download
+          in: query
+          schema: {type: string, enum: ['1']}
+          description: Return the original image as an attachment.
+      responses:
+        '200': {description: Original image with cache disabled}
+        '302': {description: Redirect to a short-lived signed ImageKit URL for display}
+        '404': {$ref: '#/components/responses/Error'}
+    delete:
+      summary: Remove a photo from the owner account
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Removed}
+        '404': {$ref: '#/components/responses/Error'}
+  /me/export:
+    get:
+      summary: Download owned structured data
+      responses:
+        '200': {description: Personal JSON export}
+  /me:
+    delete:
+      summary: Delete the account after password confirmation
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Account deleted and sessions revoked}
+        '401': {$ref: '#/components/responses/Error'}
+  /admin:
+    get:
+      summary: Read bounded admin data with an authorized session
+      responses:
+        '200': {description: Shared catalog, user access status and audit events}
+        '403': {$ref: '#/components/responses/Error'}
+  /admin/{kind}/{id}:
+    parameters:
+      - {in: path, name: kind, required: true, schema: {enum: [users, catalog]}}
+      - {$ref: '#/components/parameters/Id'}
+    put:
+      summary: Change shared catalog or account access and record an audit event
+      requestBody: {$ref: '#/components/requestBodies/Object'}
+      responses:
+        '200': {description: Updated}
+        '403': {$ref: '#/components/responses/Error'}
+components:
+  securitySchemes:
+    session:
+      type: apiKey
+      in: cookie
+      name: vero_session
+  parameters:
+    Id: {in: path, name: id, required: true, schema: {type: string}}
+  requestBodies:
+    Object:
+      required: true
+      content:
+        application/json:
+          schema: {type: object}
+    Coach:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [message]
+            properties:
+              message: {type: string, maxLength: 2500}
+  responses:
+    Error:
+      description: Action failed
+      content:
+        application/json:
+          schema:
+            type: object
+            required: [error]
+            properties:
+              error: {type: string}
+    WorkoutPostReaction:
+      description: Current like state and count for the post
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/WorkoutPostReaction'}
+  schemas:
+    SocialHandle:
+      type: object
+      required: [handle]
+      properties:
+        handle:
+          type: string
+          description: 3–24 letters, digits, or underscores. Input may include a leading @.
+    SocialPerson:
+      type: object
+      required: [id, handle, name, following]
+      properties:
+        id: {type: string}
+        handle: {type: string}
+        name: {type: string}
+        following: {type: boolean, description: Whether the viewer follows this account}
+    WorkoutPostSummary:
+      type: object
+      required: [name, day, minutes, completedSets]
+      properties:
+        name: {type: string}
+        day: {type: string, format: date}
+        minutes: {type: integer, minimum: 0}
+        completedSets: {type: integer, minimum: 1}
+    WorkoutPostReaction:
+      type: object
+      required: [liked, likeCount]
+      properties:
+        liked: {type: boolean}
+        likeCount: {type: integer, minimum: 0}
+    WorkoutPost:
+      allOf:
+        - {$ref: '#/components/schemas/WorkoutPostReaction'}
+        - type: object
+          required: [id, author, workout, caption, createdAt]
+          properties:
+            id: {type: string}
+            author: {$ref: '#/components/schemas/SocialPerson'}
+            workout: {$ref: '#/components/schemas/WorkoutPostSummary'}
+            caption: {type: string, maxLength: 280}
+            createdAt: {type: string, format: date-time}
+    Operation:
+      type: object
+      required: [id, type, entity, base, value]
+      properties:
+        id: {type: string, maxLength: 90}
+        type: {enum: [workout.put, workout.delete, profile.put, entry.put, entry.delete]}
+        entity: {type: string, maxLength: 90}
+        base: {type: integer, minimum: 0}
+        value: {}
